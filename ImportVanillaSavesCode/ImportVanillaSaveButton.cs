@@ -15,15 +15,18 @@ public partial class ImportVanillaSaveButton : AbstractSaveButton
     protected override void PerformTransferIO(int vanillaProfileId, int moddedProfileId)
     {
         var profileSaveManager = SaveManager.Instance._profileSaveManager;
+        var runSaveManager = SaveManager.Instance._runSaveManager;
         var saveStore = SaveManager.Instance._saveStore;
         var runHistoryManager = SaveManager.Instance._runHistorySaveManager;
         var historyContents = new Dictionary<string, string>();
 
         LoadVanillaSavesPatch.ShouldLoadVanillaSaves = true;
+        SerializableRun? currentRun;
         try
         {
             SaveManager.Instance.SwitchProfileId(vanillaProfileId);
             profileSaveManager.LoadProfile();
+            currentRun = SaveManager.Instance.LoadRunSave().SaveData;
             SaveManager.Instance.InitProgressData();
             SaveManager.Instance.InitPrefsData();
 
@@ -52,6 +55,10 @@ public partial class ImportVanillaSaveButton : AbstractSaveButton
         SaveManager.Instance.SaveProfile();
         SaveManager.Instance.SaveProgressFile();
         SaveManager.Instance.SavePrefsFile();
+        if (currentRun is not null)
+        {
+            runSaveManager.SaveRun(currentRun, false);
+        }
 
         runHistoryManager.CreateRunHistoryDirectory();
         string moddedHistoryDir = RunHistorySaveManager.GetHistoryPath(moddedProfileId);

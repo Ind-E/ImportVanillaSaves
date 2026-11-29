@@ -40,6 +40,7 @@
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.SaveManager._saveStore" />
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.SaveManager._profileSaveManager" />
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.SaveManager._progressSaveManager" />
+        <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.SaveManager._runSaveManager" />
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.Managers.ProgressSaveManager._migrationManager" />
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Saves.Managers.ProgressSaveManager._profileIdProvider" />
         <Publicize Include="sts2:MegaCrit.Sts2.Core.Nodes.CommonUi.NVerticalPopup.BodyLabel" />

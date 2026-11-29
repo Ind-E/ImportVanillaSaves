@@ -15,6 +15,7 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
     protected override void PerformTransferIO(int vanillaProfileId, int moddedProfileId)
     {
         var profileSaveManager = SaveManager.Instance._profileSaveManager;
+        var runSaveManager = SaveManager.Instance._runSaveManager;
         var progressSaveManager = SaveManager.Instance._progressSaveManager;
         var migrationManager = progressSaveManager._migrationManager;
         var profileIdProvider = progressSaveManager._profileIdProvider;
@@ -54,6 +55,8 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
             profileSaveManager.LoadProfile();
             SaveManager.Instance.InitPrefsData();
 
+            var currentRun = SaveManager.Instance.LoadRunSave().SaveData;
+
             string moddedHistoryDir = RunHistorySaveManager.GetHistoryPath(moddedProfileId);
             if (saveStore.DirectoryExists(moddedHistoryDir))
             {
@@ -73,6 +76,10 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
             SaveManager.Instance.SwitchProfileId(vanillaProfileId);
             SaveManager.Instance.SaveProfile();
             SaveManager.Instance.SavePrefsFile();
+            if (currentRun is not null)
+            {
+                runSaveManager.SaveRun(currentRun, false);
+            }
 
             string vanillaProgressPath = ProgressSaveManager.GetProgressPathForProfile(
                 vanillaProfileId,
