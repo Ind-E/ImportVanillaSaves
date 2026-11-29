@@ -19,6 +19,8 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
         var migrationManager = progressSaveManager._migrationManager;
         var profileIdProvider = progressSaveManager._profileIdProvider;
         var saveStore = SaveManager.Instance._saveStore;
+        var runHistoryManager = SaveManager.Instance._runHistorySaveManager;
+        var historyContents = new Dictionary<string, string>();
 
         int previousProfileId = profileIdProvider.CurrentProfileId;
 
@@ -52,6 +54,21 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
             profileSaveManager.LoadProfile();
             SaveManager.Instance.InitPrefsData();
 
+            string moddedHistoryDir = RunHistorySaveManager.GetHistoryPath(moddedProfileId);
+            if (saveStore.DirectoryExists(moddedHistoryDir))
+            {
+                foreach (string fileName in saveStore.GetFilesInDirectory(moddedHistoryDir))
+                {
+                    string filePath = Path.Combine(moddedHistoryDir, fileName);
+                    if (!filePath.EndsWith("run"))
+                        continue;
+
+                    string? content = saveStore.ReadFile(filePath);
+                    if (!string.IsNullOrEmpty(content))
+                        historyContents[fileName] = content;
+                }
+            }
+
             LoadVanillaSavesPatch.ShouldLoadVanillaSaves = true;
             SaveManager.Instance.SwitchProfileId(vanillaProfileId);
             SaveManager.Instance.SaveProfile();
@@ -62,6 +79,13 @@ public partial class ExportModdedSaveButton : AbstractSaveButton
                 forceModState: false
             );
             saveStore.WriteFile(vanillaProgressPath, filteredProgressJson);
+
+            runHistoryManager.CreateRunHistoryDirectory();
+            string vanillaHistoryDir = RunHistorySaveManager.GetHistoryPath(vanillaProfileId);
+            foreach (var entry in historyContents)
+            {
+                saveStore.WriteFile(Path.Combine(vanillaHistoryDir, entry.Key), entry.Value);
+            }
         }
         finally
         {
