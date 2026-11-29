@@ -1,0 +1,163 @@
+---
+name: Publish
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      upload_to_workshop:
+        description: "upload to steam workshop and create a tag"
+        type: boolean
+        required: false
+        default: false
+      change_note:
+        description: "workshop change note"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MEGADOT_VERSION: 4.5.1-m.14
+  GODOT_PATH: ${{ github.workspace }}/megadot/MegaDot_v4.5.1-stable_mono_linux.x86_64
+
+jobs:
+  publish:
+    runs-on: &runner ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: read mod version
+        id: version
+        run: |
+          RAW=$(jq -r '.version' ImportVanillaSaves.json)
+          VERSION="${RAW#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "ImportVanillaSaves.json version '$RAW' is not a valid vX.Y.Z semver"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: fail early if tag already exists
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_to_workshop == true
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 0 ]; then
+            echo "::error::Tag '$TAG' already exists"
+            exit 1
+          elif [ "$STATUS" -ne 2 ]; then
+            echo "::error::Failed to query remote tags (git ls-remote exited with $STATUS)"
+            exit "$STATUS"
+          fi
+
+      - name: setup dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: cache NuGet packages
+        uses: &cache_action actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: cache MegaDot
+        id: cache-megadot
+        uses: *cache_action
+        with:
+          path: megadot
+          key: megadot-${{ env.MEGADOT_VERSION }}-linux-x86_64
+
+      - name: Install MegaDot
+        if: steps.cache-megadot.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 2 --retry-delay 5 -o megadot.zip "https://megadot.megacrit.com/${MEGADOT_VERSION}/megadot-${MEGADOT_VERSION}-linux-x86_64-editor-csharp.zip"
+          unzip -q megadot.zip -d megadot
+          chmod +x megadot/MegaDot_v4.5.1-stable_mono_linux.x86_64
+
+      - name: Cache Godot import results
+        uses: *cache_action
+        with:
+          path: .godot/imported
+          key: godot-import-${{ env.MEGADOT_VERSION }}-${{ hashFiles('**/*.png', '**/*.import') }}
+          restore-keys: |
+            godot-import-${{ env.MEGADOT_VERSION }}-
+
+      - name: import godot resources
+        run: |
+          "$GODOT_PATH" --headless --audio-driver Dummy --import
+
+      - name: publish
+        run: |
+          mkdir -p "${{ github.workspace }}/output/mods"
+          dotnet publish ImportVanillaSaves.csproj \
+          /p:GodotPath="$GODOT_PATH" \
+          /p:ModsPath="${{ github.workspace }}/output/mods/" \
+          /p:Version="${{ steps.version.outputs.version }}" \
+          /p:AssemblyVersion="${{ steps.version.outputs.version }}.0" \
+          /p:FileVersion="${{ steps.version.outputs.version }}.0"
+
+      - name: verify mod output
+        run: |
+          MOD_DIR="${{ github.workspace }}/output/mods/ImportVanillaSaves"
+          test -f "$MOD_DIR/ImportVanillaSaves.dll"
+          test -f "$MOD_DIR/ImportVanillaSaves.json"
+          test -f "$MOD_DIR/ImportVanillaSaves.pck"
+
+      - name: upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ImportVanillaSaves
+          path: |
+            output/mods
+            !output/mods/**/*.pdb
+          retention-days: 2
+
+  workshop-upload:
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_to_workshop == true
+    needs: publish
+    runs-on: *runner
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: download mod artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ImportVanillaSaves
+          path: output/mods
+
+      - name: upload to steam workshop
+        uses: m00nl1ght-dev/steam-workshop-deploy@7abf9c7628c3bc79229c9bca93f7a7296fa82428 # v4
+        with:
+          username: ${{ secrets.STEAM_USERNAME }}
+          configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
+          appId: "2868840"
+          publishedFileId: 3747503308
+          path: output/mods/ImportVanillaSaves
+          changeNote: ${{ inputs.change_note }}
+
+      - name: create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ needs.publish.outputs.version }}"
+          gh api "repos/${{ github.repository }}/git/refs" \
+            -f ref="refs/tags/$TAG" \
+            -f sha="${{ github.sha }}"
